@@ -61,13 +61,14 @@ header#top {
 @keyframes wave { 50% { transform: scaleX(.6); opacity: .4; } }
 
 main { max-width: 1180px; margin: 0 auto; padding: 14px 14px 40px; display: grid; gap: 14px; }
+main > * { min-width: 0; }   /* grid item 可縮：canvas/table 內在本質寬不得鎖死欄位（iPad 直向溢出根因） */
 
 section#hero { position: relative; height: 170px; border-radius: 16px; overflow: hidden;
   border: 1px solid var(--line);
   background:
     radial-gradient(300px circle at var(--mx, -9999px) var(--my, -9999px), rgba(45,212,191,.10), transparent 70%),
     linear-gradient(180deg, var(--bg2), #0b1118); }
-#fx { width: 100%; height: 100%; display: block; }
+#fx { width: 100%; max-width: 100%; height: 100%; display: block; }   /* max-width 防 canvas intrinsic 反撐容器 */
 #heroHud { position: absolute; right: 14px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .hudrow { display: flex; gap: 10px; justify-content: flex-end; align-items: baseline; }
 .hudrow label { color: var(--dim); font-size: 11px; letter-spacing: .14em; }
@@ -235,6 +236,18 @@ td.num { text-align: right; color: var(--teal); }
 .bbadge.eng { color: var(--teal); border-color: rgba(45, 212, 191, .45); }
 .bbadge.cli { color: var(--amber); border-color: rgba(245, 158, 11, .45); }
 .bmeta { align-self: center; font-size: 10px; color: var(--dim); }
+#bHist { table-layout: fixed; width: 100%; }   /* 釘死欄制：URL/註記再長也不得撐爆 grid（iPad 溢出根因二） */
+#bHist th:nth-child(1) { width: 92px; }
+#bHist th:nth-child(4) { width: 46px; }
+#bHist th:nth-child(5) { width: 56px; }
+#bHist th:nth-child(6) { width: 58px; }
+#bHist td { overflow: hidden; text-overflow: ellipsis; }
+#bHist td:nth-child(2), #bHist td:nth-child(3), #bHist td:nth-child(7) {
+  white-space: normal; word-break: break-all; }   /* URL／註記欄允許折行 */
+@media (max-width: 560px) {
+  .benchbox { overflow-x: auto; }                 /* 極窄屏：歷史表改為水平滾動保可讀性 */
+  #bHist { min-width: 560px; }
+}
 #bHist td { max-width: 210px; }
 #bHist tr.berr td { color: var(--crit); }
 #bHist thead th { text-align: right; }
