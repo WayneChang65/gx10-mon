@@ -1,11 +1,45 @@
-# gx10-mon — 一鍵啟動：docker compose up -d
-# 區網服務：只綁本機 port，不對外、不掛 Traefik
 services:
+  llm-speed-test:
+    build:
+      context: ./cli
+    image: llm-speed-test:local
+    container_name: llm-speed-test
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      BENCH_USER_ID: ${BENCH_USER_ID:-1000}
+      BENCH_GROUP_ID: ${BENCH_GROUP_ID:-1000}
+    volumes:
+      - ./data/bench-results:/results:rw
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
+
   gx10-mon:
     build: .
     image: gx10-mon:local
     container_name: gx10-mon
     restart: unless-stopped
+    depends_on:
+      llm-speed-test:
+        condition: service_started
     ports:
       - "${HOST_PORT:-8090}:8090"
     environment:
@@ -20,6 +54,8 @@ services:
       HOST_PROC: /host/proc
       HOST_SYS: /sys
       DISK_STAT_PATH: /host/root
+      BENCH_CLI_URL: http://llm-speed-test:8080
+      BENCH_HOST_URL: ${BENCH_HOST_URL:-http://host.docker.internal:8888}
     volumes:
       - ./data:/app/data
       - /proc:/host/proc:ro

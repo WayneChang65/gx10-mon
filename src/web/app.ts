@@ -755,12 +755,18 @@ async function benchRunClick(): Promise<void> {
   if (benchBusy) return;
   const mtRaw = ($('bMaxTok') as HTMLInputElement).value.trim();
   const pwRaw = ($('bWords') as HTMLInputElement).value.trim();
+  const roundsRaw = ($('bRounds') as HTMLInputElement).value.trim();
+  const warmupRaw = ($('bWarmup') as HTMLInputElement).value.trim();
+  const seedRaw = ($('bSeed') as HTMLInputElement).value.trim();
   const req = {
     endpoint: ($('bEndpoint') as HTMLInputElement).value.trim(),
     apiKey: ($('bKey') as HTMLInputElement).value,
     model: ($('bModel') as HTMLInputElement).value.trim(),
     maxTokens: Number(mtRaw),
     promptWords: Number(pwRaw),
+    rounds: Number(($('bRounds') as HTMLInputElement).value),
+    warmup: Number(($('bWarmup') as HTMLInputElement).value),
+    seed: Number(($('bSeed') as HTMLInputElement).value),
     think: ($('bThink') as HTMLInputElement).checked,
     label: ($('bLabel') as HTMLInputElement).value.trim(),
   };
@@ -768,10 +774,13 @@ async function benchRunClick(): Promise<void> {
   if (!req.model) { benchNote('Model is required — press ⬇ List to fetch it', 'err'); return; }
   if (!/^\d{1,5}$/.test(mtRaw) || req.maxTokens < 16 || req.maxTokens > 1024) { benchNote('Max tokens: a whole number between 16 and 1024', 'err'); return; }
   if (!/^\d{1,5}$/.test(pwRaw) || req.promptWords < 50 || req.promptWords > 4000) { benchNote('Prompt words: a whole number between 50 and 4000', 'err'); return; }
+  if (!/^\d{1,2}$/.test(roundsRaw) || req.rounds < 1 || req.rounds > 10) { benchNote('Rounds: a whole number between 1 and 10', 'err'); return; }
+  if (!/^\d{1,2}$/.test(warmupRaw) || req.warmup < 0 || req.warmup > 5) { benchNote('Warmup: a whole number between 0 and 5', 'err'); return; }
+  if (!/^-?\d{1,10}$/.test(seedRaw) || !Number.isSafeInteger(req.seed)) { benchNote('Seed must be a safe integer', 'err'); return; }
   // Remember non-secret form fields; the key follows the "Remember key" checkbox (off by default)
   localStorage.setItem(BFORM_KEY, JSON.stringify({
     endpoint: req.endpoint, model: req.model, maxTokens: req.maxTokens,
-    promptWords: req.promptWords, think: req.think,
+    promptWords: req.promptWords, rounds: req.rounds, warmup: req.warmup, seed: req.seed, think: req.think,
   }));
   if (($('bRemember') as HTMLInputElement).checked) localStorage.setItem(BKEY_KEY, req.apiKey);
   else localStorage.removeItem(BKEY_KEY);
@@ -811,11 +820,14 @@ async function benchRunClick(): Promise<void> {
 function benchBoot(): void {
   try {
     const f = JSON.parse(localStorage.getItem(BFORM_KEY) ?? '{}') as
-      Partial<{ endpoint: string; model: string; maxTokens: number; promptWords: number; think: boolean }>;
+      Partial<{ endpoint: string; model: string; maxTokens: number; promptWords: number; rounds: number; warmup: number; seed: number; think: boolean }>;
     if (f.endpoint) ($('bEndpoint') as HTMLInputElement).value = f.endpoint;
     if (f.model) ($('bModel') as HTMLInputElement).value = f.model;
     if (f.maxTokens) ($('bMaxTok') as HTMLInputElement).value = String(f.maxTokens);
     if (f.promptWords) ($('bWords') as HTMLInputElement).value = String(f.promptWords);
+    if (f.rounds) ($('bRounds') as HTMLInputElement).value = String(f.rounds);
+    if (f.warmup !== undefined) ($('bWarmup') as HTMLInputElement).value = String(f.warmup);
+    if (f.seed !== undefined) ($('bSeed') as HTMLInputElement).value = String(f.seed);
     if (f.think !== undefined) ($('bThink') as HTMLInputElement).checked = !!f.think;
   } catch { /* broken storage is not fatal */ }
   const savedKey = localStorage.getItem(BKEY_KEY);

@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Tests for the standalone benchmark CLI, using only the standard library."""
+
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+PROJECT = Path(__file__).resolve().parents[1]
+SOURCE = PROJECT / "cli" / "llm_speed_test.py"
+spec = __import__("importlib.util").util.spec_from_file_location("llm_speed_test", SOURCE)
+bench = __import__("importlib.util").util.module_from_spec(spec)
+spec.loader.exec_module(bench)
+
+
+class StreamParsingTests(unittest.TestCase):
+    def response(self, events, content_type="text/event-stream"):
+        body = "".join(events).encode()
+        headers = {"content-type": content_type}
+        return FakeResponse(body, headers)
+
+    def test_reasoning_content_and_answer_are_separate(self):
+        events = [
+            'data: {"choices":[{"delta":{"reasoning":"think"}}]}\n\n',
+            'data: {"choices":[{"delta":{"reasoning_content":" more","content":" answer"}}]}\n\n',
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":3}}\n\n',
+            "data: [DONE]\n\n",
+        ]
+        with mock.patch.object(bench.urllib.request, "urlopen", return_value=self.response(events)), \
+             mock.patch.object(bench.time, "perf_counter", side_effect=[10.0, 10.05, 10.1, 10.2, 10.3, 10.4]):
+            result = bench.stream_request("http://model", None, "/v1/chat/completions", {}, 5)
+        self.assertEqual(result["reasoning_chars"], 10)
+        self.assertEqual(result["content_chars"], 7)
+        self.assertEqual(result["usage"]["completion_tokens"], 3)
+        self.assertEqual(result["first_output_field"], "reasoning")
+        self.assertEqual(result["t_first"], 10.1)
+        self.assertEqual(result["t_last"], 10.2)
+
+    def test_finish_only_stream_preserves_prefill_ttft_without_output(self):
+        events = [
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":1}}\n\n',
+            "data: [DONE]\n\n",
+        ]
+        with mock.patch.object(bench.urllib.request, "urlopen", return_value=self.response(events)), \
+             mock.patch.object(bench.time, "perf_counter", side_effect=[10.0, 10.2, 10.3]):
+            result = bench.stream_request("http://model", None, "/v1/chat/completions", {}, 5)
+        self.assertEqual(result["first_output_field"], "finish-only-chunk")
+        self.assertAlmostEqual(result["t_first"] - result["t0"], 0.2)
+        self.assertEqual(result["reasoning_chars"], 0)
+        self.assertEqual(result["content_chars"], 0)
+
+    def test_non_stream_json_uses_reported_usage(self):
+        event = json.dumps({
+            "choices": [{"message": {"content": "answer", "reasoning": "think"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 3},
+        })
+        with mock.patch.object(bench.urllib.request, "urlopen", return_value=self.response([event], "application/json")), \
+             mock.patch.object(bench.time, "perf_counter", side_effect=[10.0, 10.1, 10.2, 10.3]):
+            result = bench.stream_request("http://model", None, "/v1/chat/completions", {}, 5)
+        self.assertTrue(result["non_stream"])
+        self.assertEqual(result["content_chars"], 6)
+        self.assertEqual(result["usage"]["completion_tokens"], 3)
+
+    def test_malformed_event_is_recorded_not_silently_accepted(self):
+        events = [
+            "data: {broken}\n\n",
+            'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n',
+        ]
+        with mock.patch.object(bench.urllib.request, "urlopen", return_value=self.response(events)):
+            result = bench.stream_request("http://model", None, "/v1/chat/completions", {}, 5)
+        self.assertEqual(result["malformed_events"], 1)
+
+
+class MetricTests(unittest.TestCase):
+    def test_missing_time_counters_produce_no_engine_speed(self):
+        delta = {
+            "prompt_tokens_total": 100,
+            "generation_tokens_total": 20,
+            "request_prefill_time_seconds_sum": None,
+            "request_decode_time_seconds_sum": None,
+        }
+        self.assertEqual(bench.engine_speeds(delta, "prefill")[:2], (100, None))
+        self.assertIsNotNone(bench.engine_speeds(delta, "prefill")[2])
+        self.assertEqual(bench.engine_speeds(delta, "decode")[:2], (20, None))
+        self.assertIsNotNone(bench.engine_speeds(delta, "decode")[2])
+
+    def test_negative_counter_invalidates_engine_speed(self):
+        delta = {"prompt_tokens_total": -1}
+        _, speed, note = bench.engine_speeds(delta, "prefill")
+        self.assertIsNone(speed)
+        self.assertIn("negative", note)
+
+
+class SummaryTests(unittest.TestCase):
+    def test_summary_keeps_success_and_failure_rounds(self):
+        rows = [
+            {"round": 1, "measured": True, "status": "ok", "ttft_s": 1.0, "client_decode_tps": 10.0},
+            {"round": 2, "measured": True, "status": "err", "error": "timeout"},
+            {"round": 3, "measured": True, "status": "ok", "ttft_s": 3.0, "client_decode_tps": 20.0},
+        ]
+        summary = bench.summarize_rounds(rows)
+        self.assertEqual(summary["successes"], 2)
+        self.assertEqual(summary["failures"], 1)
+        self.assertEqual(summary["ttft_s"]["mean"], 2.0)
+        self.assertEqual(summary["client_decode_tps"]["median"], 15.0)
+
+
+class FakeResponse:
+    def __init__(self, body, headers):
+        self.body = body
+        self.headers = headers
+        self.status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return self.body
+
+    def __iter__(self):
+        return iter(self.body.splitlines(keepends=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

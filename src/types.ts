@@ -38,6 +38,9 @@ export interface BenchReq {
   model: string;
   maxTokens?: number;
   promptWords?: number;
+  rounds?: number;
+  warmup?: number;
+  seed?: number;
   think?: boolean;
   label?: string;
 }
@@ -60,4 +63,5 @@ export interface BenchRun {
   cacheHits: number | null;
   note?: string;
   err?: string;
+  cliResult?: unknown;
 }

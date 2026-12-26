@@ -87,6 +87,9 @@
         <div class="benchform">
           <label class="bnum" title="Tokens generated in the decode phase">Max tok <input id="bMaxTok" type="text" inputmode="numeric" maxlength="5" value="512"></label>
           <label class="bnum" title="Approximate prompt size in words">Words <input id="bWords" type="text" inputmode="numeric" maxlength="5" value="2000"></label>
+          <label class="bnum" title="Measured rounds">Rounds <input id="bRounds" type="text" inputmode="numeric" maxlength="2" value="3"></label>
+          <label class="bnum" title="Warmup rounds excluded from statistics">Warmup <input id="bWarmup" type="text" inputmode="numeric" maxlength="2" value="1"></label>
+          <label class="bnum" title="Random seed for reproducible prompts">Seed <input id="bSeed" type="text" inputmode="numeric" maxlength="10" value="12648430"></label>
           <label class="bchk" title="Keep thinking/reasoning tokens (counted into decode)"><input id="bThink" type="checkbox"> Think</label>
           <label class="bchk" title="Store the key in this browser (localStorage)"><input id="bRemember" type="checkbox"> Remember key</label>
           <button type="button" id="bRun" class="brun">▶ Run</button>

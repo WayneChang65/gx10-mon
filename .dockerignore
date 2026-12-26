@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+node_modules/
+dist/
+data/
+.env
+*.log
+public/app.js
+public/app.css
+public/fonts/
