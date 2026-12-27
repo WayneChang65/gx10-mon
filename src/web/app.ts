@@ -734,7 +734,8 @@ function benchRender(r: BenchRun): void {
 }
 
 function benchHistoryState(): void {
-  $('bPage').textContent = `Page ${benchHistoryPage} / ${benchHistoryTotalPages}`;
+  const pageLabel = benchHistoryTotalPages === 0 ? 0 : benchHistoryPage;
+  $('bPage').textContent = `Page ${pageLabel} / ${benchHistoryTotalPages}`;
   ($('bPrev') as HTMLButtonElement).disabled = benchHistoryLoading || benchHistoryPage <= 1;
   ($('bNext') as HTMLButtonElement).disabled = benchHistoryLoading || benchHistoryPage >= benchHistoryTotalPages;
 }
@@ -749,7 +750,7 @@ async function benchHistoryLoad(page = benchHistoryPage): Promise<void> {
     const data = await response.json() as BenchHistoryPage;
     if (request !== benchHistoryRequest) return;
     benchHistoryPage = data.page;
-    benchHistoryTotalPages = Math.max(data.totalPages, 1);
+    benchHistoryTotalPages = data.totalPages;
     const rows = data.rows;
     const tb = $('bHist').querySelector('tbody')!;
     tb.innerHTML = rows.map(r => {
