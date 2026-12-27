@@ -658,11 +658,19 @@ interface BenchRun {
   clientPrefillTps: number | null; clientDecodeTps: number | null;
   engineMetrics: boolean; cacheHits: number | null; note?: string; err?: string;
 }
+interface BenchHistoryPage {
+  rows: BenchRun[]; page: number; limit: number; total: number; totalPages: number;
+}
 const BFORM_KEY = 'gxmon-bench-form';
 const BKEY_KEY = 'gxmon-bench-key';   // only written when the user checks "Remember key"
+const BENCH_HISTORY_LIMIT = 10;
 let benchBusy = false;
 let benchSum: HTMLElement | null = null;
 let benchLast: BenchRun | null = null;
+let benchHistoryPage = 1;
+let benchHistoryTotalPages = 1;
+let benchHistoryRequest = 0;
+let benchHistoryLoading = false;
 
 const bnum = (v: number | null): string =>
   v === null || !Number.isFinite(v) ? '—' : v.toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -725,9 +733,24 @@ function benchRender(r: BenchRun): void {
   benchSummary();
 }
 
-async function benchHistoryLoad(): Promise<void> {
+function benchHistoryState(): void {
+  $('bPage').textContent = `Page ${benchHistoryPage} / ${benchHistoryTotalPages}`;
+  ($('bPrev') as HTMLButtonElement).disabled = benchHistoryLoading || benchHistoryPage <= 1;
+  ($('bNext') as HTMLButtonElement).disabled = benchHistoryLoading || benchHistoryPage >= benchHistoryTotalPages;
+}
+
+async function benchHistoryLoad(page = benchHistoryPage): Promise<void> {
+  const request = ++benchHistoryRequest;
+  benchHistoryLoading = true;
+  benchHistoryState();
   try {
-    const rows = await (await fetch('/api/bench/history?limit=10')).json() as BenchRun[];
+    const response = await fetch(`/api/bench/history?page=${page}&limit=${BENCH_HISTORY_LIMIT}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json() as BenchHistoryPage;
+    if (request !== benchHistoryRequest) return;
+    benchHistoryPage = data.page;
+    benchHistoryTotalPages = Math.max(data.totalPages, 1);
+    const rows = data.rows;
     const tb = $('bHist').querySelector('tbody')!;
     tb.innerHTML = rows.map(r => {
       const t = fmtDateTime(r.ts);
@@ -744,11 +767,17 @@ async function benchHistoryLoad(): Promise<void> {
         + `<td class="num">${bfmtK(r.prefillTps)}</td>`
         + `<td class="num">${r.decodeTps === null ? '—' : r.decodeTps.toFixed(1)}</td>${note}</tr>`;
     }).join('');
-    if (!benchLast) {
+    if (page === 1 && !benchLast) {
       const firstOk = rows.find(r => r.status === 'ok');
       if (firstOk) benchRender(firstOk); else benchSummary();
     }
-  } catch { /* history fetch failure is not fatal */ }
+  } catch { /* keep the current page when a history request fails */ }
+  finally {
+    if (request === benchHistoryRequest) {
+      benchHistoryLoading = false;
+      benchHistoryState();
+    }
+  }
 }
 
 async function benchRunClick(): Promise<void> {
@@ -813,7 +842,8 @@ async function benchRunClick(): Promise<void> {
     benchBusy = false;
     btn.disabled = false;
     btn.textContent = '▶ Run';
-    void benchHistoryLoad();
+    benchHistoryPage = 1;
+    void benchHistoryLoad(1);
   }
 }
 
@@ -862,13 +892,24 @@ function benchBoot(): void {
       .finally(() => { lb.disabled = false; });
   });
   $('bRun').addEventListener('click', () => void benchRunClick());
+  $('bPrev').addEventListener('click', () => {
+    if (!benchHistoryLoading && benchHistoryPage > 1) void benchHistoryLoad(benchHistoryPage - 1);
+  });
+  $('bNext').addEventListener('click', () => {
+    if (!benchHistoryLoading && benchHistoryPage < benchHistoryTotalPages) void benchHistoryLoad(benchHistoryPage + 1);
+  });
+  benchHistoryState();
   let clearArmed = 0;
   $('bClear').addEventListener('click', () => {
     const b = $('bClear') as HTMLButtonElement;
     if (Date.now() - clearArmed < 4000) {           // second click within 4s = confirm
       clearArmed = 0;
       b.textContent = '✕ Clear'; b.classList.remove('confirm');
-      void fetch('/api/bench/history', { method: 'DELETE' }).then(() => { benchReset(); void benchHistoryLoad(); });
+      void fetch('/api/bench/history', { method: 'DELETE' }).then(() => {
+        benchReset();
+        benchHistoryPage = 1;
+        void benchHistoryLoad(1);
+      });
     } else {
       clearArmed = Date.now();
       b.textContent = 'Sure?'; b.classList.add('confirm');

@@ -257,8 +257,15 @@ td.num { text-align: right; color: var(--teal); }
 #bHist th:nth-child(7), #bHist td.bnote { padding-left: 16px; }
 #bHist td.bnote { color: var(--dim); font-size: 10px; max-width: 280px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bhistbar { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; }
-.bhistbar span { font-size: 9.5px; color: var(--dim); letter-spacing: .14em; }
+.bhistbar { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; flex-wrap: wrap; }
+.bhistbar > span { font-size: 9.5px; color: var(--dim); letter-spacing: .14em; }
+.bhistnav { display: inline-flex; align-items: center; gap: 6px; }
+.bhistnav button { font-size: 9.5px; color: var(--dim); background: none;
+  border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px;
+  cursor: pointer; font-family: inherit; letter-spacing: .04em; }
+.bhistnav button:hover:not(:disabled) { color: var(--teal); border-color: var(--teal); }
+.bhistnav button:disabled { opacity: .35; cursor: default; }
+#bPage { font-size: 9.5px; color: var(--dim); white-space: nowrap; }
 #bClear { margin-left: auto; font-size: 9.5px; color: var(--dim); background: none;
   border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px;
   cursor: pointer; font-family: inherit; letter-spacing: .06em; }

@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { CFG } from './config.ts';
-import type { Sample, AlertEvent, AlertKind, BenchRun } from './types.ts';
+import type { Sample, AlertEvent, AlertKind, BenchRun, BenchHistoryPage } from './types.ts';
 
 export class Store {
   private db: DatabaseSync;
@@ -117,27 +117,37 @@ export class Store {
     return Number(this.db.prepare('DELETE FROM bench_runs').run().changes);
   }
 
-  benchHistory(limit: number): BenchRun[] {
+  benchHistory(page = 1, limit = 10): BenchHistoryPage {
+    const total = Number((this.db.prepare('SELECT COUNT(*) AS n FROM bench_runs').get() as { n: number }).n);
+    const totalPages = Math.ceil(total / limit);
+    const safePage = totalPages === 0 ? 1 : Math.min(Math.max(page, 1), totalPages);
     const rows = this.db.prepare(
       'SELECT ts,endpoint,model,status,prompt_tokens,gen_tokens,ttft_ms,prefill_tps,decode_tps,' +
       'engine_prefill_tps,engine_decode_tps,client_prefill_tps,client_decode_tps,engine_metrics,cache_hits,note,err ' +
-      'FROM bench_runs ORDER BY ts DESC LIMIT ?').all(limit) as Record<string, unknown>[];
-    return rows.map((x) => ({
-      ts: Number(x.ts), endpoint: String(x.endpoint), model: String(x.model),
-      status: x.status === 'ok' ? 'ok' : 'err',
-      promptTokens: x.prompt_tokens == null ? null : Number(x.prompt_tokens),
-      genTokens: x.gen_tokens == null ? null : Number(x.gen_tokens),
-      ttftMs: x.ttft_ms == null ? null : Number(x.ttft_ms),
-      prefillTps: x.prefill_tps == null ? null : Number(x.prefill_tps),
-      decodeTps: x.decode_tps == null ? null : Number(x.decode_tps),
-      enginePrefillTps: x.engine_prefill_tps == null ? null : Number(x.engine_prefill_tps),
-      engineDecodeTps: x.engine_decode_tps == null ? null : Number(x.engine_decode_tps),
-      clientPrefillTps: x.client_prefill_tps == null ? null : Number(x.client_prefill_tps),
-      clientDecodeTps: x.client_decode_tps == null ? null : Number(x.client_decode_tps),
-      engineMetrics: !!x.engine_metrics,
-      cacheHits: x.cache_hits == null ? null : Number(x.cache_hits),
-      note: x.note == null ? undefined : String(x.note),
-      err: x.err == null ? undefined : String(x.err),
-    }));
+      'FROM bench_runs ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?')
+      .all(limit, (safePage - 1) * limit) as Record<string, unknown>[];
+    return {
+      page: safePage,
+      limit,
+      total,
+      totalPages,
+      rows: rows.map((x) => ({
+        ts: Number(x.ts), endpoint: String(x.endpoint), model: String(x.model),
+        status: x.status === 'ok' ? 'ok' : 'err',
+        promptTokens: x.prompt_tokens == null ? null : Number(x.prompt_tokens),
+        genTokens: x.gen_tokens == null ? null : Number(x.gen_tokens),
+        ttftMs: x.ttft_ms == null ? null : Number(x.ttft_ms),
+        prefillTps: x.prefill_tps == null ? null : Number(x.prefill_tps),
+        decodeTps: x.decode_tps == null ? null : Number(x.decode_tps),
+        enginePrefillTps: x.engine_prefill_tps == null ? null : Number(x.engine_prefill_tps),
+        engineDecodeTps: x.engine_decode_tps == null ? null : Number(x.engine_decode_tps),
+        clientPrefillTps: x.client_prefill_tps == null ? null : Number(x.client_prefill_tps),
+        clientDecodeTps: x.client_decode_tps == null ? null : Number(x.client_decode_tps),
+        engineMetrics: !!x.engine_metrics,
+        cacheHits: x.cache_hits == null ? null : Number(x.cache_hits),
+        note: x.note == null ? undefined : String(x.note),
+        err: x.err == null ? undefined : String(x.err),
+      })),
+    };
   }
 }

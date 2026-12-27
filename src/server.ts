@@ -8,6 +8,7 @@ import { CFG } from './config.ts';
 import { Store } from './db.ts';
 import { Sampler } from './sampler.ts';
 import { BenchRunner, BenchError } from './bench.ts';
+import { parseBenchHistoryQuery } from './bench-history.ts';
 import type { BenchReq } from './types.ts';
 
 const store = new Store();
@@ -70,8 +71,12 @@ app.post('/api/bench/models', async c => {
 });
 
 app.get('/api/bench/history', c => {
-  const n = Math.min(Math.max(Number(c.req.query('limit')) || 20, 1), 100);
-  return c.json(store.benchHistory(n));
+  try {
+    const { page, limit } = parseBenchHistoryQuery(c.req.query());
+    return c.json(store.benchHistory(page, limit));
+  } catch (error) {
+    return c.json({ error: (error as Error).message }, 400);
+  }
 });
 
 app.delete('/api/bench/history', c => c.json({ ok: true, deleted: store.clearBench() }));

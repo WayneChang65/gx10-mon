@@ -65,3 +65,11 @@ export interface BenchRun {
   err?: string;
   cliResult?: unknown;
 }
+
+export interface BenchHistoryPage {
+  rows: BenchRun[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
