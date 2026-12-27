@@ -30,7 +30,12 @@ export class Store {
         prefill_tps REAL, decode_tps REAL,
         engine_prefill_tps REAL, engine_decode_tps REAL,
         client_prefill_tps REAL, client_decode_tps REAL,
-        engine_metrics INTEGER, cache_hits INTEGER, note TEXT, err TEXT);`);
+        engine_metrics INTEGER, cache_hits INTEGER, note TEXT, err TEXT,
+        cli_result TEXT);`);
+    // 舊庫遷移：bench-detail 功能新增 cli_result 欄（無此欄的老庫補上；新庫由 CREATE 直接帶）
+    const benchCols = this.db.prepare('PRAGMA table_info(bench_runs)').all() as { name: string }[];
+    if (!benchCols.some((col) => col.name === 'cli_result'))
+      this.db.exec('ALTER TABLE bench_runs ADD COLUMN cli_result TEXT');
     this.insRaw = this.db.prepare('INSERT OR REPLACE INTO raw(ts, json) VALUES(?,?)');
     this.insAgg = this.db.prepare('INSERT OR REPLACE INTO agg(bucket, step, json) VALUES(?,?,?)');
     // 讀取上次記錄的原始間隔，若設定變過就重整對齊
@@ -104,13 +109,20 @@ export class Store {
     this.db.prepare(`INSERT INTO bench_runs(
       ts,endpoint,model,status,prompt_tokens,gen_tokens,ttft_ms,
       prefill_tps,decode_tps,engine_prefill_tps,engine_decode_tps,
-      client_prefill_tps,client_decode_tps,engine_metrics,cache_hits,note,err)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      client_prefill_tps,client_decode_tps,engine_metrics,cache_hits,note,err,cli_result)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(r.ts, r.endpoint, r.model, r.status, r.promptTokens, r.genTokens, r.ttftMs,
         r.prefillTps, r.decodeTps, r.enginePrefillTps, r.engineDecodeTps,
         r.clientPrefillTps, r.clientDecodeTps, r.engineMetrics ? 1 : 0, r.cacheHits,
-        r.note ?? null, r.err ?? null);
+        r.note ?? null, r.err ?? null, r.cliResult === undefined ? null : JSON.stringify(r.cliResult));
     this.db.exec('DELETE FROM bench_runs WHERE id NOT IN (SELECT id FROM bench_runs ORDER BY ts DESC LIMIT 500)');
+  }
+
+  // 逐輪明細：清單 API 不帶大 JSON，點開時按 id 單取（歷史 API 傳輸瘦身手法沿用）
+  benchDetail(id: number): unknown | undefined {
+    const row = this.db.prepare('SELECT cli_result FROM bench_runs WHERE id=?').get(id) as { cli_result: string | null } | undefined;
+    if (!row || row.cli_result === null) return undefined;
+    try { return JSON.parse(row.cli_result); } catch { return undefined; }
   }
 
   clearBench(): number {
@@ -122,8 +134,9 @@ export class Store {
     const totalPages = Math.ceil(total / limit);
     const safePage = totalPages === 0 ? 1 : Math.min(Math.max(page, 1), totalPages);
     const rows = this.db.prepare(
-      'SELECT ts,endpoint,model,status,prompt_tokens,gen_tokens,ttft_ms,prefill_tps,decode_tps,' +
-      'engine_prefill_tps,engine_decode_tps,client_prefill_tps,client_decode_tps,engine_metrics,cache_hits,note,err ' +
+      'SELECT id,ts,endpoint,model,status,prompt_tokens,gen_tokens,ttft_ms,prefill_tps,decode_tps,' +
+      'engine_prefill_tps,engine_decode_tps,client_prefill_tps,client_decode_tps,engine_metrics,cache_hits,note,err,' +
+      '(cli_result IS NOT NULL) AS has_cli ' +
       'FROM bench_runs ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?')
       .all(limit, (safePage - 1) * limit) as Record<string, unknown>[];
     return {
@@ -132,6 +145,8 @@ export class Store {
       total,
       totalPages,
       rows: rows.map((x) => ({
+        id: Number(x.id),
+        hasCli: Number(x.has_cli) === 1,
         ts: Number(x.ts), endpoint: String(x.endpoint), model: String(x.model),
         status: x.status === 'ok' ? 'ok' : 'err',
         promptTokens: x.prompt_tokens == null ? null : Number(x.prompt_tokens),

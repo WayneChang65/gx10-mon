@@ -81,6 +81,14 @@ app.get('/api/bench/history', c => {
   }
 });
 
+app.get('/api/bench/history/:id', c => {
+  const id = Number(c.req.param('id'));
+  if (!Number.isSafeInteger(id) || id <= 0) return c.json({ error: 'id must be a positive integer' }, 400);
+  const detail = store.benchDetail(id);
+  if (detail === undefined) return c.json({ error: 'detail not found' }, 404);
+  return c.json({ ok: true, cliResult: detail });
+});
+
 app.delete('/api/bench/history', c => c.json({ ok: true, deleted: store.clearBench() }));
 
 // SSE 即時幀

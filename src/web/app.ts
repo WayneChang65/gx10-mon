@@ -651,6 +651,7 @@ function initPointerFx(): void {
 
 // ---------- LLM Bench（手動測速卡：prefill / decode / TTFT） ----------
 interface BenchRun {
+  id?: number; hasCli?: boolean; cliResult?: unknown;
   ts: number; endpoint: string; model: string; status: 'ok' | 'err';
   promptTokens: number | null; genTokens: number | null; ttftMs: number | null;
   prefillTps: number | null; decodeTps: number | null;
@@ -670,6 +671,7 @@ let benchLast: BenchRun | null = null;
 let benchHistoryPage = 1;
 let benchHistoryTotalPages = 1;
 let benchHistoryRequest = 0;
+let benchDetailSeq = 0; // staleness guard for lazily fetched run details
 let benchHistoryLoading = false;
 
 const bnum = (v: number | null): string =>
@@ -699,6 +701,11 @@ function benchReset(): void {
   $('bPreB').textContent = ''; $('bPreB').className = 'bbadge';
   $('bDecB').textContent = ''; $('bDecB').className = 'bbadge';
   $('bMeta').textContent = '';
+  // v0.5.0 detail views must reset with every other view (v0.4.1 lesson: resets are full-view)
+  const pd = $('bPanelDet') as HTMLButtonElement;
+  pd.hidden = true; pd.textContent = '▸ Run details';
+  const pdBox = $('bPanelDetBox');
+  pdBox.hidden = true; pdBox.innerHTML = '';
   benchNote('', 'ok');
   benchSummary();
 }
@@ -730,7 +737,93 @@ function benchRender(r: BenchRun): void {
   if (r.status !== 'ok') benchNote(r.err || 'run failed', 'err');
   else if (r.note) benchNote(r.note, 'warn');
   else benchNote('engine = /metrics counter diff (excl. queue & network) · client = stream timing', 'ok');
+  // run-details toggle in the latest-result panel (data already in memory — no fetch needed)
+  const pd = $('bPanelDet') as HTMLButtonElement;
+  const pdBox = $('bPanelDetBox');
+  const hasDet = r.cliResult !== undefined && r.cliResult !== null;
+  pd.hidden = !hasDet;
+  if (!hasDet) { pdBox.hidden = true; pdBox.innerHTML = ''; pd.textContent = '▸ Run details'; }
   benchSummary();
+}
+
+// ---- run details (v0.5.0): per-round table + stats grid + raw JSON, shared by panel & history rows ----
+const bdn = (v: unknown): number | null => (typeof v === 'number' && isFinite(v) ? v : null);
+// summary aggregates arrive as stat dicts {count, mean, median, stddev, min, max} — read the mean,
+// while still accepting a plain number from older CLI schemas.
+const bds = (v: unknown): number | null =>
+  bdn(v) ?? (typeof v === 'object' && v !== null && 'mean' in v ? bdn((v as { mean: unknown }).mean) : null);
+const bdv = (v: unknown): string =>
+  v === null || v === undefined || v === '' ? '—' : besc(String(v));
+
+function benchDetailHtml(detail: Record<string, unknown>): string {
+  const s = { ...(detail.config as Record<string, unknown> | undefined),
+              ...(detail.summary as Record<string, unknown> | undefined) };
+  const rounds = Array.isArray(detail.rounds) ? detail.rounds as Record<string, unknown>[] : [];
+  const cell = (label: string, val: string) => `<span class="bdcfg"><em>${besc(label)}</em>${val}</span>`;
+  const cfgs = [
+    cell('model', bdv(s.model)), cell('endpoint', bdv(s.endpoint)),
+    cell('rounds', `${bdv(s.requested_rounds)} (warmup ${bdv(s.warmup)})`),
+    cell('prompt words', bdv(s.prompt_words)), cell('max tokens', bdv(s.max_tokens)),
+    cell('seed', bdv(s.seed)),
+    cell('thinking', `${bdv(s.thinking_requested)} → ${bdv(s.thinking_actual)}`),
+    (() => { const succ = bdn(s.successes), fail = bdn(s.failures);
+      return cell('success', succ === null ? '—' : `${succ}/${succ + (fail ?? 0)}`); })(),
+    cell('engine metrics', bdv(s.engine_metrics_available)),
+    cell('schema', bdv(s.schema_version)),
+  ].join('');
+  const stats = [
+    (() => { const t = bds(s.ttft_s); return cell('TTFT', t === null ? '—' : t.toFixed(2) + ' s'); })(),
+    cell('cPrefill', bfmtK(bds(s.client_prefill_tps))),
+    cell('ePrefill', bfmtK(bds(s.engine_prefill_tps))),
+    (() => { const d = bds(s.client_decode_tps); return cell('cDecode', d === null ? '—' : d.toFixed(1)); })(),
+    (() => { const d = bds(s.engine_decode_tps); return cell('eDecode', d === null ? '—' : d.toFixed(1)); })(),
+    cell('prompt tok', bnum(bds(s.prompt_tokens))),
+    cell('gen tok', bnum(bds(s.completion_tokens))),
+  ].join('');
+  const rows = rounds.map((r) => {
+    const failed = r.status !== 'ok';
+    const noteVal = r.notes ?? r.error ?? r.message;
+    return `<tr${failed ? ' class="berr"' : ''}>`
+      + `<td>${bdv(r.round)}</td>`
+      + `<td>${r.measured ? 'measured' : 'warmup'}</td>`
+      + `<td${failed ? ' style="color:var(--crit)"' : ''}>${bdv(r.status)}</td>`
+      + `<td class="num">${bnum(bdn(r.prompt_tokens))}<small>${bdv(r.prompt_token_source)}</small></td>`
+      + `<td class="num">${bnum(bdn(r.completion_tokens))}<small>${bdv(r.completion_token_source)}</small></td>`
+      + `<td class="num">${r.ttft_s === undefined || r.ttft_s === null ? '—' : (r.ttft_s as number).toFixed(2)}</td>`
+      + `<td class="num">${bfmtK(bdn(r.client_prefill_tps))}</td>`
+      + `<td class="num">${bfmtK(bdn(r.engine_prefill_tps))}</td>`
+      + `<td class="num">${r.client_decode_tps === undefined || r.client_decode_tps === null ? '—' : (r.client_decode_tps as number).toFixed(1)}</td>`
+      + `<td class="num">${r.engine_decode_tps === undefined || r.engine_decode_tps === null ? '—' : (r.engine_decode_tps as number).toFixed(1)}</td>`
+      + `<td class="num">${bdv(r.prefix_cache_hit_delta)}</td>`
+      + `<td class="num">${bdv(r.request_attempts)}</td>`
+      + `<td class="num">${bdv(r.malformed_events)}</td>`
+      + `<td class="bdnotes">${bdv(noteVal)}</td></tr>`;
+  }).join('');
+  return `<div class="bdwrap">
+    <div class="bdcfgs">${cfgs}</div>
+    <div class="bdcfgs">${stats}</div>
+    <div class="bdscroll"><table class="bdtable"><thead><tr>
+      <th>#</th><th>Role</th><th>Status</th><th>Prompt</th><th>Gen</th><th>TTFT&nbsp;s</th>
+      <th>cPre</th><th>ePre</th><th>cDec</th><th>eDec</th><th>CacheΔ</th><th>Att</th><th>Bad</th><th>Notes</th>
+    </tr></thead><tbody>${rows || '<tr><td colspan="14"><em>no rounds</em></td></tr>'}</tbody></table></div>
+    <details class="bdraw"><summary>raw JSON</summary><pre>${besc(JSON.stringify(detail, null, 2))}</pre></details>
+  </div>`;
+}
+
+// Collapse any open detail row; reset all ▸ toggles. Called before every history re-render.
+function benchDetailCloseAll(tb: HTMLTableSectionElement): void {
+  tb.querySelector('tr.bdetail')?.remove();
+  tb.querySelectorAll('button.bdet').forEach((b) => { b.textContent = '▸'; });
+}
+
+function benchPanelDetailToggle(): void {
+  const pd = $('bPanelDet') as HTMLButtonElement;
+  const box = $('bPanelDetBox');
+  if (!box.hidden) { box.hidden = true; box.innerHTML = ''; pd.textContent = '▸ Run details'; return; }
+  if (!box.innerHTML && benchLast?.cliResult)
+    box.innerHTML = benchDetailHtml(benchLast.cliResult as Record<string, unknown>);
+  box.hidden = false;
+  pd.textContent = '▾ Run details';
 }
 
 function benchHistoryState(): void {
@@ -759,7 +852,10 @@ async function benchHistoryLoad(page = benchHistoryPage): Promise<void> {
       try { host = new URL(r.endpoint).host; } catch { /* keep raw */ }
       const noteTxt = [r.note ?? '', r.status !== 'ok' ? `✕ ${(r.err ?? 'failed').slice(0, 90)}` : '']
         .filter(Boolean).join(' · ');
-      const note = `<td class="bnote">${besc(noteTxt) || '—'}</td>`;
+      const det = r.hasCli
+        ? `<button type="button" class="bdet" data-did="${r.id}" title="Toggle run details">▸</button> `
+        : `<button type="button" class="bdet" disabled title="no stored detail (recorded before v0.5.0)">▸</button> `;
+      const note = `<td class="bnote">${det}${besc(noteTxt) || '—'}</td>`;
       if (r.status !== 'ok')
         return `<tr class="berr"><td class="bdate">${t}</td><td>${besc(host)}</td><td>${besc(r.model)}</td>`
           + `<td class="num">—</td><td class="num">—</td><td class="num">—</td>${note}</tr>`;
@@ -768,6 +864,35 @@ async function benchHistoryLoad(page = benchHistoryPage): Promise<void> {
         + `<td class="num">${bfmtK(r.prefillTps)}</td>`
         + `<td class="num">${r.decodeTps === null ? '—' : r.decodeTps.toFixed(1)}</td>${note}</tr>`;
     }).join('');
+    // Lazy per-row details: one delegated handler on tbody (property assignment — replaces, never stacks).
+    tb.onclick = (event) => {
+      const btn = (event.target as HTMLElement).closest('button.bdet') as HTMLButtonElement | null;
+      if (!btn || btn.disabled) return;
+      const id = btn.dataset.did ?? '';
+      const tr = btn.closest('tr');
+      if (!id || !tr) return;
+      const open = tb.querySelector('tr.bdetail') as HTMLTableRowElement | null;
+      if (open && open.dataset.for === id) { open.remove(); btn.textContent = '▸'; return; }
+      open?.remove();
+      tb.querySelectorAll('button.bdet').forEach((b) => { b.textContent = '▸'; });
+      const detRow = document.createElement('tr');
+      detRow.className = 'bdetail';
+      detRow.dataset.for = id;
+      detRow.innerHTML = '<td colspan="7"><em>loading…</em></td>';
+      tr.after(detRow);
+      btn.textContent = '▾';
+      const seq = ++benchDetailSeq;
+      fetch(`/api/bench/history/${id}`)
+        .then((res) => (res.ok ? res.json() as Promise<{ cliResult: Record<string, unknown> }> : Promise.reject(new Error(String(res.status)))))
+        .then((data) => {
+          if (seq !== benchDetailSeq || !detRow.isConnected) return; // stale guard: page changed / row collapsed
+          detRow.firstElementChild!.innerHTML = benchDetailHtml(data.cliResult ?? {});
+        })
+        .catch(() => {
+          if (seq !== benchDetailSeq || !detRow.isConnected) return;
+          detRow.firstElementChild!.innerHTML = '<em>detail unavailable</em>';
+        });
+    };
     if (page === 1 && !benchLast) {
       const firstOk = rows.find(r => r.status === 'ok');
       if (firstOk) benchRender(firstOk); else benchSummary();
@@ -893,6 +1018,7 @@ function benchBoot(): void {
       .finally(() => { lb.disabled = false; });
   });
   $('bRun').addEventListener('click', () => void benchRunClick());
+  $('bPanelDet').addEventListener('click', () => benchPanelDetailToggle());
   $('bPrev').addEventListener('click', () => {
     if (!benchHistoryLoading && benchHistoryPage > 1) void benchHistoryLoad(benchHistoryPage - 1);
   });

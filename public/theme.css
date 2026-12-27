@@ -258,6 +258,31 @@ td.num { text-align: right; color: var(--teal); }
 #bHist th:nth-child(7), #bHist td.bnote { padding-left: 16px; }
 #bHist td.bnote { color: var(--dim); font-size: 10px; max-width: 280px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ---- run details (v0.5.0) ---- */
+button.bdet { font: inherit; font-size: 9.5px; line-height: 1; color: var(--dim); background: var(--glass);
+  border: 1px solid var(--line); border-radius: 5px; padding: 2px 5px; margin-right: 4px;
+  cursor: pointer; vertical-align: 1px; }
+button.bdet:hover:not(:disabled) { color: var(--teal); border-color: var(--teal); }
+button.bdet:disabled { opacity: .35; cursor: default; }
+tr.bdetail > td { background: rgba(6, 17, 14, .65); padding: 8px 12px 10px; }
+.bdetbar { margin: 2px 0 0; }
+.bdetailbox { margin: 4px 2px 6px; padding: 6px 10px 8px; background: rgba(6, 17, 14, .55);
+  border: 1px solid var(--line); border-radius: 8px; }
+.bdwrap { font-size: 10.5px; }
+.bdcfgs { display: flex; flex-wrap: wrap; gap: 3px 14px; margin: 2px 0 6px; }
+.bdcfg em { font-style: normal; color: var(--dim); margin-right: 5px; }
+.bdscroll { overflow-x: auto; }
+.bdtable { width: 100%; min-width: 760px; border-collapse: collapse; }
+.bdtable th { text-align: left; color: var(--dim); font-weight: 600; font-size: 9.5px;
+  padding: 2px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.bdtable td { padding: 2px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.bdtable td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bdtable td.num small { color: var(--dim); margin-left: 4px; font-size: 9px; }
+.bdtable td.bdnotes { white-space: normal; min-width: 120px; color: var(--dim); }
+.bdraw { margin-top: 7px; }
+.bdraw summary { cursor: pointer; color: var(--teal); font-size: 10px; letter-spacing: .04em; }
+.bdraw pre { max-height: 260px; overflow: auto; font-size: 9.5px; line-height: 1.45;
+  background: rgba(4, 12, 10, .8); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
 .bhistbar { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; flex-wrap: wrap; }
 .bhistbar > span { font-size: 9.5px; color: var(--dim); letter-spacing: .14em; }
 .bhistnav { display: inline-flex; align-items: center; gap: 6px; }

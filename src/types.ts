@@ -46,6 +46,8 @@ export interface BenchReq {
 }
 
 export interface BenchRun {
+  id?: number;          // history row id (present in /api/bench/history rows; drives the detail toggle)
+  hasCli?: boolean;     // whether cli_result detail exists in the DB (old rows: false → toggle disabled)
   ts: number;
   endpoint: string;
   model: string;
