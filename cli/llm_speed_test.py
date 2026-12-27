@@ -476,12 +476,44 @@ def run_benchmark(args):
     return {"config": summary, "rounds": rows, "summary": summary}
 
 
+RESULTS_KEEP_DEFAULT = 200
+_RESULT_NAME_RE = re.compile(r"^bench-\d{6,}-[0-9a-f]{8}\.json$")
+
+
+def prune_results(output_dir, keep=RESULTS_KEEP_DEFAULT):
+    """Delete oldest bench result files beyond `keep` (they accumulate forever otherwise).
+
+    Only files matching the exact bench-<ts>-<hex8>.json pattern are eligible;
+    the just-written file is the newest and always survives. keep <= 0 disables.
+    """
+    if keep <= 0:
+        return []
+    candidates = []
+    for entry in output_dir.iterdir():
+        if entry.is_file() and _RESULT_NAME_RE.match(entry.name):
+            try:
+                candidates.append((entry.stat().st_mtime, entry))
+            except OSError:
+                continue
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    removed = []
+    for _, stale in candidates[keep:]:
+        try:
+            stale.unlink()
+            removed.append(stale.name)
+        except OSError:
+            pass  # racing with a concurrent writer: leave it for the next run
+    return removed
+
+
 def write_result(result, output_dir):
     if output_dir is None:
         return None
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"bench-{int(time.time())}-{uuid.uuid4().hex[:8]}.json"
     path.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    keep = int(os.environ.get("BENCH_RESULTS_KEEP", RESULTS_KEEP_DEFAULT))
+    prune_results(output_dir, keep)
     return str(path)
 
 

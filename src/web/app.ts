@@ -6,6 +6,9 @@ import {
 import 'chartjs-adapter-date-fns';
 import zoomPlugin from 'chartjs-plugin-zoom'; // 自我註冊時間适配器
 import { Crystal } from './scene.ts';
+// Single source of truth for shared data models (backend is authoritative;
+// the web tier must not keep drifting copies — see the v0.5.0 type-drift bug).
+import type { Sample, BenchRun, BenchHistoryPage } from '../types.ts';
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, TimeScale, Filler, Tooltip, Legend, zoomPlugin);
 (window as unknown as { Chart: unknown }).Chart = Chart; // 除錯用：console 可 Chart.getChart(canvas)
@@ -32,17 +35,7 @@ const REFRESH_MS: Record<string, number> = { '1h': 30_000, '6h': 60_000, '24h': 
 // Auto-Y 自動軸重算節流：太頻繁會讓刻度上下跳、造成「資料在跳舞」的錯覺
 const FIT_THROTTLE_MS = 30_000;
 
-interface Group { name: string; cores: number[]; usagePct: number; curMHz: number; maxMHz: number }
-interface Sample {
-  ts: number; uptimeS: number; load: number[];
-  cpu: { totalPct: number; groups: Group[] };
-  mem: { totalMB: number; usedMB: number; availMB: number; swapTotalMB: number; swapUsedMB: number };
-  gpu: { utilPct: number; tempC: number; powerW: number } | null;
-  temps: { soc: number[]; nvmeC: number; maxC: number };
-  disk: { usedPct: number; readMBs: number; writeMBs: number; readIops: number; writeIops: number };
-  net: Record<string, { rxMBs: number; txMBs: number }>;
-  procs: { cpu: { pid: number; comm: string; pct: number }[]; mem: { pid: number; comm: string; mb: number }[] };
-}
+// Sample/BenchRun/BenchHistoryPage imported from ../types.ts (single source of truth)
 
 const fmtGB = (mb: number) => (mb / 1024).toFixed(0);
 const tabNum = (el: HTMLElement, v: string) => { if (el.textContent !== v) el.textContent = v; };
@@ -653,18 +646,7 @@ function initPointerFx(): void {
 }
 
 // ---------- LLM Bench（手動測速卡：prefill / decode / TTFT） ----------
-interface BenchRun {
-  id?: number; hasCli?: boolean; cliResult?: unknown;
-  ts: number; endpoint: string; model: string; status: 'ok' | 'err';
-  promptTokens: number | null; genTokens: number | null; ttftMs: number | null;
-  prefillTps: number | null; decodeTps: number | null;
-  enginePrefillTps: number | null; engineDecodeTps: number | null;
-  clientPrefillTps: number | null; clientDecodeTps: number | null;
-  engineMetrics: boolean; cacheHits: number | null; note?: string; err?: string;
-}
-interface BenchHistoryPage {
-  rows: BenchRun[]; page: number; limit: number; total: number; totalPages: number;
-}
+// BenchRun/BenchHistoryPage imported from ../types.ts (single source of truth)
 const BFORM_KEY = 'gxmon-bench-form';
 const BKEY_KEY = 'gxmon-bench-key';   // only written when the user checks "Remember key"
 const BENCH_HISTORY_LIMIT = 10;

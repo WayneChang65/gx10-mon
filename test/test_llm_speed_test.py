@@ -157,5 +157,53 @@ class ThinkingClassificationTests(unittest.TestCase):
         self.assertEqual(bench.classify_thinking(False, rows), "off-confirmed")
 
 
+class PruneResultsTests(unittest.TestCase):
+    def make_file(self, d, name, mtime):
+        p = d / name
+        p.write_text("{}", encoding="utf-8")
+        os.utime(p, (mtime, mtime))
+        return p
+
+    def test_keeps_newest_and_deletes_oldest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            from pathlib import Path
+            d = Path(tmp)
+            base = 1_000_000
+            for i in range(5):
+                self.make_file(d, f"bench-{1000000+i}-abcd1234.json", base + i)
+            removed = bench.prune_results(d, keep=2)
+            self.assertEqual(len(removed), 3)
+            left = sorted(p.name for p in d.iterdir())
+            # newest two by mtime survive
+            self.assertEqual(left, ["bench-1000003-abcd1234.json", "bench-1000004-abcd1234.json"])
+
+    def test_leaves_non_matching_files_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            from pathlib import Path
+            d = Path(tmp)
+            base = 1_000_000
+            for i in range(4):
+                self.make_file(d, f"bench-{1000000+i}-abcd1234.json", base + i)
+            keep_out = self.make_file(d, "notes.json", base - 50)
+            rogue = self.make_file(d, "bench-hack-notjson", base - 60)
+            short = self.make_file(d, "bench-99-abcd1234.json", base - 70)
+            removed = bench.prune_results(d, keep=1)
+            self.assertEqual(len(removed), 3)
+            self.assertTrue(keep_out.exists(), "non-bench file must survive")
+            self.assertTrue(rogue.exists(), "malformed name must survive")
+            self.assertTrue(short.exists(), "too-short ts segment must survive")
+            self.assertTrue(any(p.name.startswith("bench-1000003") for p in d.iterdir()))
+
+    def test_keep_zero_or_negative_disables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            from pathlib import Path
+            d = Path(tmp)
+            for i in range(3):
+                self.make_file(d, f"bench-{1000000+i}-abcd1234.json", 1_000_000 + i)
+            self.assertEqual(bench.prune_results(d, keep=0), [])
+            self.assertEqual(bench.prune_results(d, keep=-1), [])
+            self.assertEqual(len(list(d.iterdir())), 3, "nothing deleted when disabled")
+
+
 if __name__ == "__main__":
     unittest.main()
