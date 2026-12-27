@@ -116,7 +116,10 @@ export class BenchRunner {
       const notes: string[] = [];
       if (label) notes.unshift(`📝 ${label}`);
       if (first.notes && Array.isArray(first.notes)) notes.push(...first.notes.map(textOrEmpty).filter(Boolean));
-      if (summary.thinking_actual === 'not-confirmed') notes.push('actual thinking state not confirmed');
+      const thinking = String(summary.thinking_actual ?? '');
+      if (thinking === 'unexpected-on') notes.push('thinking observed despite Think=off (decode includes reasoning)');
+      else if (thinking === 'unconfirmed') notes.push('Think=on requested but no reasoning observed in reported fields');
+      else if (thinking === 'not-confirmed') notes.push('actual thinking state not confirmed'); // legacy CLI compat
       const row: BenchRun = {
         ts: startedAt, endpoint, model,
         status: body.rounds.some((item) => item.measured && item.status === 'err') ? 'err' : 'ok',

@@ -259,6 +259,21 @@ def engine_speeds(delta, phase):
     return tokens, speed, note
 
 
+def classify_thinking(keep_think, rows):
+    """Four-state thinking verdict combining the request intent with stream-observed
+    reasoning (reasoning_tokens is derived from observed reasoning characters):
+    - off-confirmed : Think=off and no reasoning observed anywhere (the normal path)
+    - unexpected-on : Think=off but reasoning appeared anyway (decode includes it)
+    - on-confirmed  : Think=on and reasoning observed
+    - unconfirmed   : Think=on but the backend reported no reasoning at all
+    """
+    observed = any((row.get("reasoning_tokens") or 0) > 0
+                   for row in rows if row.get("status") == "ok")
+    if keep_think:
+        return "on-confirmed" if observed else "unconfirmed"
+    return "unexpected-on" if observed else "off-confirmed"
+
+
 def summarize_rounds(rows):
     measured = [row for row in rows if row.get("measured")]
     successful = [row for row in measured if row.get("status") == "ok"]
@@ -454,9 +469,9 @@ def run_benchmark(args):
         "max_tokens": args.max_tokens,
         "seed": args.seed,
         "thinking_requested": "on" if args.keep_think else "off",
-        "thinking_actual": "reported-fields" if any(row.get("reasoning_tokens") for row in rows) else "not-confirmed",
+        "thinking_actual": classify_thinking(args.keep_think, rows),
         "engine_metrics_available": metrics_enabled,
-        "schema_version": 2,
+        "schema_version": 3,
     })
     return {"config": summary, "rounds": rows, "summary": summary}
 

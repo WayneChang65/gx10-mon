@@ -128,5 +128,34 @@ class FakeResponse:
         return iter(self.body.splitlines(keepends=True))
 
 
+class ThinkingClassificationTests(unittest.TestCase):
+    """thinking_actual must separate the normal Think=off path from states
+    that genuinely deserve a warning or remain ambiguous."""
+
+    def test_think_off_without_reasoning_is_confirmed_off(self):
+        rows = [{"status": "ok", "reasoning_tokens": 0}, {"status": "ok", "reasoning_tokens": 0}]
+        self.assertEqual(bench.classify_thinking(False, rows), "off-confirmed")
+
+    def test_think_off_with_observed_reasoning_is_unexpected_on(self):
+        rows = [{"status": "ok", "reasoning_tokens": 0}, {"status": "ok", "reasoning_tokens": 42}]
+        self.assertEqual(bench.classify_thinking(False, rows), "unexpected-on")
+
+    def test_think_on_with_observed_reasoning_is_confirmed_on(self):
+        rows = [{"status": "ok", "reasoning_tokens": 7}]
+        self.assertEqual(bench.classify_thinking(True, rows), "on-confirmed")
+
+    def test_think_on_without_reasoning_is_unconfirmed(self):
+        rows = [{"status": "ok", "reasoning_tokens": 0}]
+        self.assertEqual(bench.classify_thinking(True, rows), "unconfirmed")
+
+    def test_error_rounds_do_not_count_as_observed(self):
+        rows = [{"status": "err", "reasoning_tokens": 9}, {"status": "ok", "reasoning_tokens": 0}]
+        self.assertEqual(bench.classify_thinking(True, rows), "unconfirmed")
+
+    def test_missing_reasoning_field_treated_as_zero(self):
+        rows = [{"status": "ok"}]
+        self.assertEqual(bench.classify_thinking(False, rows), "off-confirmed")
+
+
 if __name__ == "__main__":
     unittest.main()
