@@ -269,7 +269,10 @@ function buildCharts(): void {
     { label: 'used', color: TEAL, fill: true }, { label: 'swap', color: CRIT },
   ], v => fmtGB(v) + 'G', { abs: { min: 0 }, clamp: { min: 0 } });
 
-  const tempDefs: SeriesDef[] = [0, 1, 2, 3, 4, 5, 6].map(i => ({ label: `T${i}`, color: SOC_COLORS[i] }));
+  // Zone roles from the differential-load probe (scripts/acpitz-probe, 2026-12-27) —
+  // statistical inference, not an official NVIDIA mapping; kept short so the legend fits Duo.
+  const SOC_ROLES = ['SoC', 'edge', 'CPU', 'edge', 'mem', 'GPU·pw', 'GPU·side'];
+  const tempDefs: SeriesDef[] = SOC_ROLES.map((role, i) => ({ label: `T${i} ${role}`, color: SOC_COLORS[i] }));
   tempDefs.push({ label: 'NVMe', color: '#94a3b8' });
   kits.temp = mkChart('chTemp', tempDefs, v => v.toFixed(0) + '°', { abs: { min: 0 }, clamp: { min: 0 } });
 

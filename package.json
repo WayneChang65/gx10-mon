@@ -1,6 +1,6 @@
 {
   "name": "gx10-mon",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "gx10 (DGX Spark) system monitor dashboard \u2014 TypeScript, zero heavy deps",
