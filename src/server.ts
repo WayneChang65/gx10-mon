@@ -1,4 +1,6 @@
 // gx10-mon 後端入口：Hono API + SSE + 靜態前端
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
@@ -108,6 +110,37 @@ app.get('/api/stream', c => {
   });
 });
 
+// Static assets: force revalidation. no-cache = browser MAY keep a copy but MUST
+// check with the server before using it. serveStatic (@hono/node-server 1.19) emits
+// no validators, so we attach a weak ETag (size+mtime) and Last-Modified here and
+// answer If-None-Match / If-Modified-Since with a bare 304 — unchanged files cost
+// a few hundred bytes instead of re-sending the ~835KB bundle. Registered after all
+// /api routes, so it only ever wraps static files; API/SSE headers stay untouched.
+const PUBLIC_DIR = resolve('public');
+app.use('*', async (c, next) => {
+  const rel = c.req.path === '/' ? 'index.html' : c.req.path.replace(/^\/+/, '');
+  const abs = resolve(PUBLIC_DIR, decodeURIComponent(rel));
+  if (abs.startsWith(PUBLIC_DIR + '/')) {
+    try {
+      const st = statSync(abs);
+      if (st.isFile()) {
+        const sec = Math.floor(st.mtimeMs / 1000);
+        const etag = `W/"${st.size}-${sec}"`;
+        const lastMod = new Date(sec * 1000).toUTCString();
+        const inm = c.req.header('if-none-match');
+        const ims = c.req.header('if-modified-since');
+        if (inm === '*' || (inm && (inm === etag || inm.includes(etag.slice(2)))) ||
+            (ims && Date.parse(ims) >= sec * 1000)) {
+          return new Response(null, { status: 304, headers: { etag, 'last-modified': lastMod, 'cache-control': 'no-cache' } });
+        }
+        c.header('etag', etag);
+        c.header('last-modified', lastMod);
+      }
+    } catch { /* missing or not a file: let serveStatic produce the 404 */ }
+  }
+  c.header('cache-control', 'no-cache');
+  await next();
+});
 app.use('*', serveStatic({ root: './public' }));
 app.get('/', serveStatic({ path: './public/index.html' }));
 
