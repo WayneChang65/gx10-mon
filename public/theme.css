@@ -164,6 +164,7 @@ body.hasBig { overflow: hidden; }
 .mini span { color: var(--txt); font-variant-numeric: tabular-nums; }
 
 .chart { width: 100%; position: relative; }
+.chart canvas { max-width: 100%; }   /* canvas 行內/內在本質寬不得撐爆頁面（摺疊機摺合場景的 CSS 護欄，JS 重排前的視覺保底） */
 #rows .chart { height: 190px; }
 
 table { width: 100%; border-collapse: collapse; font-size: 11px; }

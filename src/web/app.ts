@@ -965,6 +965,20 @@ async function boot(): Promise<void> {
       void Promise.all(['cpu','gpu','mem','temp','net','disk'].map(t => loadHistory(t as Key)));
     });
   });
+  // 摺疊機摺合/轉向時頁面從未後台化，visibilitychange 不會觸發；
+  // Chart.js 靠 ResizeObserver 感知容器縮小但收不到通知並非罕見（iPhone Duo 實測：canvas 卡舊寬撐爆頁面），
+  // 故補一個節流的視窗事件保底重排。
+  let relayoutPend = 0;
+  const relayout = () => {
+    if (relayoutPend) return;
+    relayoutPend = requestAnimationFrame(() => {
+      relayoutPend = 0;
+      if (document.hidden) return;
+      (Object.keys(kits) as Key[]).forEach(t => kits[t].chart.resize());
+    });
+  };
+  addEventListener('resize', relayout);
+  addEventListener('orientationchange', relayout);
   await Promise.all(['cpu', 'gpu', 'mem', 'temp', 'net', 'disk'].map(t => loadHistory(t as Key)));
   await refreshAlerts();
   connect();
