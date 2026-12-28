@@ -205,5 +205,59 @@ class PruneResultsTests(unittest.TestCase):
             self.assertEqual(len(list(d.iterdir())), 3, "nothing deleted when disabled")
 
 
+class BasaltMetricsTests(unittest.TestCase):
+    """Basalt /metrics is JSON, not Prometheus; the adapter maps "totals" into
+    the shared counter schema so engine_speeds deltas work unchanged."""
+
+    def snapshot(self, prompt=1000, written=200, prompt_ms=500.0, decode_ms=4000.0,
+                 reused=800, active=1):
+        return {
+            "totals": {"prompt": prompt, "written": written, "reused": reused,
+                       "prompt_ms": prompt_ms, "decode_ms": decode_ms},
+            "live": {"slots": {"active": active}},
+        }
+
+    def test_json_totals_map_to_shared_counter_names(self):
+        m = bench.basalt_metrics(self.snapshot())
+        self.assertIsNotNone(m)
+        self.assertEqual(m["prompt_tokens_total"], 1000)
+        self.assertEqual(m["generation_tokens_total"], 200)
+        self.assertAlmostEqual(m["request_prefill_time_seconds_sum"], 0.5)
+        self.assertAlmostEqual(m["request_decode_time_seconds_sum"], 4.0)
+        self.assertEqual(m["prefix_cache_hits_total"], 800)
+        self.assertIsNone(m["request_queue_time_seconds_sum"])
+
+    def test_engine_speeds_survive_a_delta(self):
+        before = bench.basalt_metrics(self.snapshot())
+        after = bench.basalt_metrics(self.snapshot(
+            prompt=3000, written=400, prompt_ms=1250.0, decode_ms=8000.0, reused=2600))
+        delta = bench.metric_delta(before, after)
+        tokens, speed, note = bench.engine_speeds(delta, "prefill")
+        self.assertIsNone(note)
+        self.assertEqual(tokens, 2000)
+        self.assertAlmostEqual(speed, 2000 / 0.75, places=6)
+        tokens, speed, note = bench.engine_speeds(delta, "decode")
+        self.assertIsNone(note)
+        self.assertEqual(tokens, 200)
+        self.assertAlmostEqual(speed, 50.0, places=6)
+
+    def test_scrape_accepts_json_body(self):
+        body = json.dumps(self.snapshot())
+        with mock.patch.object(bench, "http_get", return_value=(200, body)):
+            m = bench.scrape_metrics("http://x", "", 5)
+        self.assertIsNotNone(m)
+        self.assertEqual(m["generation_tokens_total"], 200)
+
+    def test_garbage_json_and_prometheus_passthrough(self):
+        with mock.patch.object(bench, "http_get", return_value=(200, "{not json")):
+            self.assertIsNone(bench.scrape_metrics("http://x", "", 5))
+        with mock.patch.object(bench, "http_get", return_value=(200, "unrelated text")):
+            self.assertIsNone(bench.scrape_metrics("http://x", "", 5))
+        prom = "vllm:prompt_tokens_total 7\nvllm:request_prefill_time_seconds_sum 0.5\n"
+        with mock.patch.object(bench, "http_get", return_value=(200, prom)):
+            m = bench.scrape_metrics("http://x", "", 5)
+        self.assertEqual(m["prompt_tokens_total"], 7.0)
+
+
 if __name__ == "__main__":
     unittest.main()

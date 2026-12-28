@@ -51,12 +51,45 @@ def http_get(url, api_key=None, timeout=10):
         return response.status, response.read().decode("utf-8", "replace")
 
 
+def basalt_metrics(payload):
+    """Map a Basalt /metrics JSON document onto the shared counter schema.
+
+    Basalt reports cumulative engine truth under "totals"; queue time is not
+    exposed. Token-reuse counters are mapped so the cache-hit ratio reads as
+    reused prompt tokens over total prompt tokens."""
+    totals = payload.get("totals") if isinstance(payload, dict) else None
+    if not isinstance(totals, dict) or not isinstance(totals.get("prompt"), (int, float)):
+        return None
+
+    def to_seconds(ms):
+        return ms / 1000.0 if isinstance(ms, (int, float)) else None
+
+    slots = ((payload.get("live") or {}).get("slots") or {}).get("active")
+    return {
+        "prompt_tokens_total": totals.get("prompt"),
+        "generation_tokens_total": totals.get("written"),
+        "request_prefill_time_seconds_sum": to_seconds(totals.get("prompt_ms")),
+        "request_decode_time_seconds_sum": to_seconds(totals.get("decode_ms")),
+        "request_queue_time_seconds_sum": None,
+        "prefix_cache_hits_total": totals.get("reused"),
+        "prefix_cache_queries_total": totals.get("prompt"),
+        "num_requests_running": slots if isinstance(slots, (int, float)) else None,
+    }
+
+
 def scrape_metrics(base_url, api_key, timeout=10):
     try:
         status, text = http_get(base_url + "/metrics", api_key, timeout)
     except Exception:
         return None
-    if status != 200 or not re.search(r"^(?:vllm|tensorfold):", text, re.MULTILINE):
+    if status != 200 or not text:
+        return None
+    if text.lstrip().startswith("{"):
+        try:
+            return basalt_metrics(json.loads(text))
+        except ValueError:
+            return None
+    if not re.search(r"^(?:vllm|tensorfold):", text, re.MULTILINE):
         return None
     metrics = {}
     for name in METRIC_NAMES:
